@@ -1,0 +1,1640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real Time Forum</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f5f5f5;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        /* Header */
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 1rem 0;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .header-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+
+        .logo {
+            font-size: 1.8rem;
+            font-weight: bold;
+        }
+
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .nav-tabs {
+            display: flex;
+            gap: 10px;
+        }
+
+        .tab-btn {
+            padding: 8px 16px;
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .tab-btn:hover, .tab-btn.active {
+            background: rgba(255,255,255,0.3);
+        }
+
+        /* Auth Forms */
+        .auth-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .auth-card {
+            background: white;
+            padding: 2rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .auth-title {
+            text-align: center;
+            margin-bottom: 2rem;
+            color: #333;
+            font-size: 2rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .form-group {
+            margin-bottom: 1rem;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            color: #555;
+            font-weight: 500;
+        }
+
+        .form-control {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+
+        .form-control:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 2px rgba(102,126,234,0.2);
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s;
+            text-decoration: none;
+            display: inline-block;
+            text-align: center;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102,126,234,0.3);
+        }
+
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid #667eea;
+            color: #667eea;
+        }
+
+        .btn-full {
+            width: 100%;
+        }
+
+        .auth-toggle {
+            text-align: center;
+            margin-top: 1rem;
+        }
+
+        .auth-toggle a {
+            color: #667eea;
+            text-decoration: none;
+        }
+
+        /* Main Content */
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .chat-layout {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            gap: 20px;
+            height: calc(100vh - 140px);
+        }
+
+        /* Cards */
+        .card {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+
+        .card-header {
+            padding: 1rem 1.5rem;
+            background: #f8f9fa;
+            border-bottom: 1px solid #eee;
+            font-weight: 600;
+        }
+
+        .card-body {
+            padding: 1.5rem;
+        }
+
+        /* Post Creation */
+        .post-form {
+            margin-bottom: 2rem;
+        }
+
+        .post-form textarea {
+            min-height: 100px;
+            resize: vertical;
+        }
+
+        /* Posts Feed */
+        .post {
+            border-bottom: 1px solid #eee;
+            padding: 1.5rem;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .post:hover {
+            background: #f8f9fa;
+        }
+
+        .post:last-child {
+            border-bottom: none;
+        }
+
+        .post-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+
+        .avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 14px;
+        }
+
+        .post-meta {
+            flex: 1;
+        }
+
+        .post-author {
+            font-weight: 600;
+            color: #333;
+        }
+
+        .post-time {
+            font-size: 12px;
+            color: #666;
+        }
+
+        .post-category {
+            background: #e9ecef;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            color: #495057;
+        }
+
+        .post-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            margin: 10px 0;
+            color: #333;
+        }
+
+        .post-content {
+            color: #555;
+            margin-bottom: 10px;
+        }
+
+        /* Comments */
+        .comments-section {
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid #eee;
+        }
+
+        .comment {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .comment-content {
+            flex: 1;
+        }
+
+        .comment-author {
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .comment-text {
+            font-size: 14px;
+            color: #555;
+            margin-top: 2px;
+        }
+
+        .comment-time {
+            font-size: 12px;
+            color: #666;
+        }
+
+        /* Chat Sidebar */
+        .users-list {
+            height: 100%;
+            overflow-y: auto;
+        }
+
+        .user-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 15px;
+            cursor: pointer;
+            border-bottom: 1px solid #eee;
+            transition: background 0.3s;
+        }
+
+        .user-item:hover, .user-item.active {
+            background: #f8f9fa;
+        }
+
+        .user-status {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            position: relative;
+        }
+
+        .user-status.online {
+            background: #28a745;
+        }
+
+        .user-status.offline {
+            background: #6c757d;
+        }
+
+        .user-info-chat {
+            flex: 1;
+        }
+
+        .user-name {
+            font-weight: 500;
+            font-size: 14px;
+        }
+
+        .user-nickname {
+            font-size: 12px;
+            color: #666;
+        }
+
+        /* Chat Window */
+        .chat-window {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+
+        .chat-header {
+            padding: 15px 20px;
+            border-bottom: 1px solid #eee;
+            background: white;
+        }
+
+        .chat-messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            background: #f8f9fa;
+        }
+
+        .message {
+            margin-bottom: 15px;
+            display: flex;
+        }
+
+        .message.own {
+            justify-content: flex-end;
+        }
+
+        .message-bubble {
+            max-width: 70%;
+            padding: 10px 15px;
+            border-radius: 18px;
+            position: relative;
+        }
+
+        .message.own .message-bubble {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .message:not(.own) .message-bubble {
+            background: white;
+            border: 1px solid #eee;
+        }
+
+        .message-text {
+            font-size: 14px;
+        }
+
+        .message-time {
+            font-size: 11px;
+            opacity: 0.7;
+            margin-top: 2px;
+        }
+
+        .chat-input {
+            padding: 20px;
+            border-top: 1px solid #eee;
+            background: white;
+        }
+
+        .chat-input-form {
+            display: flex;
+            gap: 10px;
+        }
+
+        .chat-input-form input {
+            flex: 1;
+        }
+
+        /* Admin Dashboard */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+
+        .stat-number {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .stat-label {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .stat-change {
+            font-size: 12px;
+            color: #28a745;
+            margin-top: 5px;
+        }
+
+        /* Tables */
+        .table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .table th,
+        .table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        .table th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+
+        /* Utilities */
+        .hidden {
+            display: none !important;
+        }
+
+        .text-center {
+            text-align: center;
+        }
+
+        .mb-3 {
+            margin-bottom: 1rem;
+        }
+
+        .mt-3 {
+            margin-top: 1rem;
+        }
+
+        .alert {
+            padding: 12px 16px;
+            border-radius: 5px;
+            margin-bottom: 1rem;
+        }
+
+        .alert-success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .alert-danger {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Connection Status */
+        .connection-status {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 12px;
+        }
+
+        .connection-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .connection-dot.connected {
+            background: #28a745;
+        }
+
+        .connection-dot.disconnected {
+            background: #dc3545;
+        }
+
+        /* Post Detail Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal-content {
+            max-width: 800px;
+            width: 90%;
+            max-height: 90%;
+            overflow-y: auto;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem 1.5rem;
+            background: #f8f9fa;
+            border-bottom: 1px solid #eee;
+            border-radius: 10px 10px 0 0;
+        }
+
+        .modal-body {
+            padding: 1.5rem;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: #666;
+        }
+
+        /* Responsive Design */
+        @media (max-width: 768px) {
+            .chat-layout {
+                grid-template-columns: 1fr;
+                height: auto;
+            }
+
+            .form-row {
+                grid-template-columns: 1fr;
+            }
+
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .header-content {
+                flex-direction: column;
+                gap: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Authentication Section -->
+    <div id="auth-section" class="auth-container">
+        <div class="auth-card">
+            <h1 class="auth-title">Real Time Forum</h1>
+            
+            <!-- Login Form -->
+            <form id="login-form">
+                <div class="form-group">
+                    <label for="login-email">Email or Nickname</label>
+                    <input type="text" id="login-email" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label for="login-password">Password</label>
+                    <input type="password" id="login-password" class="form-control" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-full">Login</button>
+                <div class="auth-toggle">
+                    <a href="#" id="show-register">Don't have an account? Register</a>
+                </div>
+            </form>
+
+            <!-- Register Form -->
+            <form id="register-form" class="hidden">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="reg-firstname">First Name</label>
+                        <input type="text" id="reg-firstname" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-lastname">Last Name</label>
+                        <input type="text" id="reg-lastname" class="form-control" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="reg-nickname">Nickname</label>
+                    <input type="text" id="reg-nickname" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label for="reg-email">Email</label>
+                    <input type="email" id="reg-email" class="form-control" required>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="reg-age">Age</label>
+                        <input type="number" id="reg-age" class="form-control" min="1" max="120" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reg-gender">Gender</label>
+                        <select id="reg-gender" class="form-control" required>
+                            <option value="">Select Gender</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="reg-password">Password</label>
+                    <input type="password" id="reg-password" class="form-control" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+                <div class="auth-toggle">
+                    <a href="#" id="show-login">Already have an account? Login</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main Application -->
+    <div id="main-app" class="hidden">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <h1 class="logo">Real Time Forum</h1>
+                <div class="user-info">
+                    <div class="nav-tabs">
+                        <button class="tab-btn active" data-tab="feed">Feed</button>
+                        <button class="tab-btn" data-tab="chat">Chat</button>
+                        <button class="tab-btn hidden" data-tab="admin" id="admin-tab">Admin</button>
+                    </div>
+                    <div class="connection-status" id="connection-status">
+                        <div class="connection-dot disconnected"></div>
+                        <span>Disconnected</span>
+                    </div>
+                    <span id="user-name">User</span>
+                    <button class="btn btn-outline" id="logout-btn">Logout</button>
+                </div>
+            </div>
+        </header>
+
+        <div class="container">
+            <!-- Feed Tab -->
+            <div id="feed-tab" class="tab-content">
+                <div class="main-content">
+                    <!-- Create Post -->
+                    <div class="card">
+                        <div class="card-header">Create New Post</div>
+                        <div class="card-body">
+                            <form id="create-post-form" class="post-form">
+                                <div class="form-group">
+                                    <input type="text" id="post-title" class="form-control" placeholder="Post title..." required>
+                                </div>
+                                <div class="form-group">
+                                    <select id="post-category" class="form-control" required>
+                                        <option value="">Select Category</option>
+                                        <option value="General">General</option>
+                                        <option value="Technology">Technology</option>
+                                        <option value="Entertainment">Entertainment</option>
+                                        <option value="Sports">Sports</option>
+                                        <option value="News">News</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <textarea id="post-content" class="form-control" placeholder="What's on your mind?" rows="4" required></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-primary">Create Post</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Posts Feed -->
+                    <div class="card">
+                        <div class="card-header">Recent Posts</div>
+                        <div class="card-body">
+                            <div id="posts-container">
+                                <!-- Posts will be loaded here -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chat Tab -->
+            <div id="chat-tab" class="tab-content hidden">
+                <div class="chat-layout">
+                    <!-- Users Sidebar -->
+                    <div class="card">
+                        <div class="card-header">Contacts</div>
+                        <div class="users-list" id="users-list">
+                            <!-- Users will be loaded here -->
+                        </div>
+                    </div>
+
+                    <!-- Chat Window -->
+                    <div class="card">
+                        <div class="chat-window">
+                            <div class="chat-header" id="chat-header">
+                                <div>Select a user to start chatting</div>
+                            </div>
+                            <div class="chat-messages" id="chat-messages">
+                                <div class="text-center" style="padding: 50px; color: #666;">
+                                    Select a user from the sidebar to start a conversation
+                                </div>
+                            </div>
+                            <div class="chat-input" id="chat-input" style="display: none;">
+                                <form id="chat-form" class="chat-input-form">
+                                    <input type="text" id="message-input" class="form-control" placeholder="Type a message..." required>
+                                    <button type="submit" class="btn btn-primary">Send</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Admin Tab -->
+            <div id="admin-tab-content" class="tab-content hidden">
+                <div class="main-content">
+                    <h2>Database Administration</h2>
+                    
+                    <!-- Statistics -->
+                    <div class="stats-grid" id="stats-grid">
+                        <!-- Stats will be loaded here -->
+                    </div>
+
+                    <!-- Export Tools -->
+                    <div class="card mb-3">
+                        <div class="card-header">Data Export Tools</div>
+                        <div class="card-body">
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
+                                <button class="btn btn-outline" onclick="exportData('users')">Export Users</button>
+                                <button class="btn btn-outline" onclick="exportData('posts')">Export Posts</button>
+                                <button class="btn btn-outline" onclick="exportData('comments')">Export Comments</button>
+                                <button class="btn btn-outline" onclick="exportData('messages')">Export Messages</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Users Management -->
+                    <div class="card">
+                        <div class="card-header">Users Management</div>
+                        <div class="card-body">
+                            <div style="overflow-x: auto;">
+                                <table class="table" id="users-table">
+                                    <thead>
+                                        <tr>
+                                            <th>User</th>
+                                            <th>Email</th>
+                                            <th>Joined</th>
+                                            <th>Posts</th>
+                                            <th>Comments</th>
+                                            <th>Messages</th>
+                                            <th>Role</th>
+                                            <th>Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="users-table-body">
+                                        <!-- Users will be loaded here -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Post Detail Modal -->
+    <div id="post-modal" class="hidden modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span>Post Details</span>
+                <button class="close-btn" id="close-modal">&times;</button>
+            </div>
+            <div class="modal-body" id="post-modal-content">
+                <!-- Post details will be loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Application State
+        const appState = {
+            currentUser: null,
+            currentTab: 'feed',
+            selectedUser: null,
+            socket: null,
+            posts: [],
+            users: [],
+            messages: [],
+            currentPage: 1,
+            hasMoreMessages: false,
+            isLoadingMoreMessages: false,
+            lastLoadAt: 0
+        };
+
+        // API Configuration
+        const API_BASE = '/api';
+
+        // DOM Elements
+        const elements = {
+            authSection: document.getElementById('auth-section'),
+            mainApp: document.getElementById('main-app'),
+            loginForm: document.getElementById('login-form'),
+            registerForm: document.getElementById('register-form'),
+            showRegister: document.getElementById('show-register'),
+            showLogin: document.getElementById('show-login'),
+            logoutBtn: document.getElementById('logout-btn'),
+            userName: document.getElementById('user-name'),
+            adminTab: document.getElementById('admin-tab'),
+            connectionStatus: document.getElementById('connection-status'),
+            postsContainer: document.getElementById('posts-container'),
+            usersList: document.getElementById('users-list'),
+            chatMessages: document.getElementById('chat-messages'),
+            chatHeader: document.getElementById('chat-header'),
+            chatInput: document.getElementById('chat-input'),
+            messageInput: document.getElementById('message-input'),
+            createPostForm: document.getElementById('create-post-form'),
+            chatForm: document.getElementById('chat-form'),
+            postModal: document.getElementById('post-modal'),
+            closeModal: document.getElementById('close-modal'),
+            postModalContent: document.getElementById('post-modal-content')
+        };
+
+        // Utility Functions
+        function showAlert(message, type = 'success') {
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `alert alert-${type}`;
+            alertDiv.textContent = message;
+            
+            const container = document.querySelector('.container') || document.body;
+            container.insertBefore(alertDiv, container.firstChild);
+            
+            setTimeout(() => alertDiv.remove(), 3000);
+        }
+
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleString();
+        }
+
+        function formatTime(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function getInitials(firstName, lastName) {
+            return (firstName.charAt(0) + lastName.charAt(0)).toUpperCase();
+        }
+
+        // Debounce utility to limit scroll handler calls
+        function debounce(fn, delay = 300) {
+            let timeoutId;
+            return (...args) => {
+                clearTimeout(timeoutId);
+                timeoutId = setTimeout(() => fn(...args), delay);
+            };
+        }
+
+        // API Functions
+        async function apiCall(endpoint, method = 'GET', data = null) {
+            const config = {
+                method,
+                credentials: 'include',
+                headers: {
+                    'Content-Type': 'application/json'
+                }
+            };
+
+            if (data) {
+                config.body = JSON.stringify(data);
+            }
+
+            try {
+                const response = await fetch(API_BASE + endpoint, config);
+                
+                if (!response.ok) {
+                    const text = await response.text();
+                    throw new Error(text || 'API Error');
+                }
+
+                return await response.json();
+            } catch (error) {
+                console.error('API Error:', error);
+                throw error;
+            }
+        }
+
+        // Authentication Functions
+        async function login(emailOrNickname, password) {
+            try {
+                const result = await apiCall('/auth/login', 'POST', {
+                    email_or_nickname: emailOrNickname,
+                    password: password
+                });
+
+                appState.currentUser = result.user;
+                showMainApp();
+                showAlert('Logged in successfully!');
+            } catch (error) {
+                showAlert(error.message, 'danger');
+            }
+        }
+
+        async function register(userData) {
+            try {
+                const result = await apiCall('/auth/register', 'POST', userData);
+
+                appState.currentUser = result.user;
+                showMainApp();
+                showAlert('Account created successfully!');
+            } catch (error) {
+                showAlert(error.message, 'danger');
+            }
+        }
+
+        async function logout() {
+            try {
+                await apiCall('/auth/logout', 'POST');
+                appState.currentUser = null;
+                
+                if (appState.socket) {
+                    appState.socket.close();
+                    appState.socket = null;
+                }
+                
+                showAuthSection();
+                showAlert('Logged out successfully!');
+            } catch (error) {
+                showAlert('Logout failed', 'danger');
+            }
+        }
+
+        // UI Functions
+        function showAuthSection() {
+            elements.authSection.classList.remove('hidden');
+            elements.mainApp.classList.add('hidden');
+        }
+
+        function showMainApp() {
+            elements.authSection.classList.add('hidden');
+            elements.mainApp.classList.remove('hidden');
+            
+            elements.userName.textContent = appState.currentUser.first_name;
+            
+            if (appState.currentUser.is_admin) {
+                elements.adminTab.classList.remove('hidden');
+            }
+            
+            connectWebSocket();
+            loadPosts();
+            switchTab('feed');
+        }
+
+        function switchTab(tabName) {
+            // Update tab buttons
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
+            
+            // Update tab content
+            document.querySelectorAll('.tab-content').forEach(content => {
+                content.classList.add('hidden');
+            });
+            
+            const tabContent = tabName === 'admin' ? 'admin-tab-content' : `${tabName}-tab`;
+            document.getElementById(tabContent).classList.remove('hidden');
+            
+            appState.currentTab = tabName;
+            
+            // Load tab-specific data
+            if (tabName === 'chat') {
+                loadUsers();
+            } else if (tabName === 'admin') {
+                loadAdminData();
+            }
+        }
+
+        // WebSocket Functions
+        function connectWebSocket() {
+     if (!appState.currentUser) {
+            console.log('No user authenticated, skipping WebSocket connection');
+            return;
+        }
+                const wsUrl = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+        const wsPath = `${wsUrl}${window.location.host}/ws`;
+
+               console.log('Connecting to WebSocket:', wsPath);
+        appState.socket = new WebSocket(wsPath);
+
+       appState.socket.onopen = function() {
+            console.log('WebSocket connected');
+            updateConnectionStatus(true);
+        };
+
+        appState.socket.onclose = function() {
+            console.log('WebSocket disconnected');
+            updateConnectionStatus(false);
+                
+            setTimeout(() => {
+                if (appState.currentUser) {
+                    console.log('Attempting to reconnect WebSocket...');
+                    connectWebSocket();
+                }
+            }, 3000);
+        };
+
+                 appState.socket.onerror = function(error) {
+            console.error('WebSocket error:', error);
+            updateConnectionStatus(false);
+        };
+
+        appState.socket.onmessage = function(event) {
+            const data = JSON.parse(event.data);
+            handleWebSocketMessage(data);
+        };
+    }
+
+        function updateConnectionStatus(connected) {
+            const dot = elements.connectionStatus.querySelector('.connection-dot');
+            const text = elements.connectionStatus.querySelector('span');
+            
+            if (connected) {
+                dot.className = 'connection-dot connected';
+                text.textContent = 'Connected';
+            } else {
+                dot.className = 'connection-dot disconnected';
+                text.textContent = 'Disconnected';
+            }
+        }
+
+        function handleWebSocketMessage(data) {
+            if (data.type === 'new_message') {
+                const { message, from_user } = data.data;
+                
+                // Add message to chat if it's from the selected user
+                if (appState.selectedUser && message.from_user_id === appState.selectedUser.id) {
+                    appState.messages.push(message);
+                    renderMessages();
+                    scrollToBottom();
+                }
+                
+                // Show notification
+                showAlert(`New message from ${from_user.first_name}`);
+                
+                // Update user list to reflect new message order
+                if (appState.currentTab === 'chat') {
+                    loadUsers();
+                }
+            } else if (data.type === 'user_status') {
+                // Update user online status
+                if (appState.currentTab === 'chat') {
+                    loadUsers();
+                }
+            }
+        }
+
+        // Posts Functions
+        async function loadPosts() {
+            try {
+                const posts = await apiCall('/posts');
+                appState.posts = posts || [];
+                renderPosts();
+            } catch (error) {
+                console.error('Failed to load posts:', error);
+                showAlert('Failed to load posts', 'danger');
+            }
+        }
+
+        function renderPosts() {
+            const container = elements.postsContainer;
+            
+            if (appState.posts.length === 0) {
+                container.innerHTML = '<div class="text-center" style="padding: 50px; color: #666;">No posts yet. Be the first to create one!</div>';
+                return;
+            }
+            
+            container.innerHTML = appState.posts.map(post => `
+                <div class="post" onclick="showPostDetail('${post.id}')">
+                    <div class="post-header">
+                        <div class="avatar">${getInitials(post.author_name ? post.author_name.split(' ')[0] : 'U', post.author_name ? post.author_name.split(' ')[1] || 'U' : 'U')}</div>
+                        <div class="post-meta">
+                            <div class="post-author">@${post.author_nickname}</div>
+                            <div class="post-time">${formatDate(post.created_at)}</div>
+                        </div>
+                        <div class="post-category">${post.category}</div>
+                    </div>
+                    <div class="post-title">${post.title}</div>
+                    <div class="post-content">${post.content}</div>
+                </div>
+            `).join('');
+        }
+
+        async function createPost(title, content, category) {
+            try {
+                const newPost = await apiCall('/posts', 'POST', {
+                    title: title,
+                    content: content,
+                    category: category
+                });
+                
+                appState.posts.unshift(newPost);
+                renderPosts();
+                showAlert('Post created successfully!');
+                
+                // Reset form
+                elements.createPostForm.reset();
+            } catch (error) {
+                showAlert('Failed to create post', 'danger');
+            }
+        }
+
+        async function showPostDetail(postId) {
+            try {
+                const post = await apiCall(`/posts/${postId}`);
+                const comments = await apiCall(`/posts/${postId}/comments`);
+                
+                elements.postModalContent.innerHTML = `
+                    <div class="post">
+                        <div class="post-header">
+                            <div class="avatar">${getInitials(post.author_name ? post.author_name.split(' ')[0] : 'U', post.author_name ? post.author_name.split(' ')[1] || 'U' : 'U')}</div>
+                            <div class="post-meta">
+                                <div class="post-author">@${post.author_nickname}</div>
+                                <div class="post-time">${formatDate(post.created_at)}</div>
+                            </div>
+                            <div class="post-category">${post.category}</div>
+                        </div>
+                        <div class="post-title">${post.title}</div>
+                        <div class="post-content">${post.content}</div>
+                    </div>
+                    
+                    <div class="comments-section">
+                        <h4>Comments (${comments.length})</h4>
+                        
+                        <form id="comment-form" class="mb-3">
+                            <div class="form-group">
+                                <textarea class="form-control" placeholder="Write a comment..." rows="3" required></textarea>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Add Comment</button>
+                        </form>
+                        
+                        <div id="comments-container">
+                            ${comments.map(comment => `
+                                <div class="comment">
+                                    <div class="avatar" style="width: 30px; height: 30px; font-size: 12px;">${getInitials(comment.author_name ? comment.author_name.split(' ')[0] : 'U', comment.author_name ? comment.author_name.split(' ')[1] || 'U' : 'U')}</div>
+                                    <div class="comment-content">
+                                        <div class="comment-author">@${comment.author_nickname}</div>
+                                        <div class="comment-text">${comment.content}</div>
+                                        <div class="comment-time">${formatDate(comment.created_at)}</div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+                
+                // Handle comment form submission
+                const commentForm = document.getElementById('comment-form');
+                commentForm.onsubmit = async (e) => {
+                    e.preventDefault();
+                    const textarea = commentForm.querySelector('textarea');
+                    await addComment(postId, textarea.value);
+                    textarea.value = '';
+                    showPostDetail(postId); // Refresh
+                };
+                
+                elements.postModal.classList.remove('hidden');
+            } catch (error) {
+                showAlert('Failed to load post details', 'danger');
+            }
+        }
+
+        async function addComment(postId, content) {
+            try {
+                await apiCall('/comments', 'POST', {
+                    post_id: postId,
+                    content: content
+                });
+                showAlert('Comment added!');
+            } catch (error) {
+                showAlert('Failed to add comment', 'danger');
+            }
+        }
+
+        // Chat Functions
+        async function loadUsers() {
+            try {
+                const users = await apiCall('/users/online');
+                appState.users = users || [];
+                renderUsers();
+            } catch (error) {
+                console.error('Failed to load users:', error);
+            }
+        }
+
+        function renderUsers() {
+            const container = elements.usersList;
+            
+            if (appState.users.length === 0) {
+                container.innerHTML = '<div class="text-center" style="padding: 20px; color: #666;">No other users online</div>';
+                return;
+            }
+            
+            container.innerHTML = appState.users.map(userItem => `
+                <div class="user-item ${appState.selectedUser && appState.selectedUser.id === userItem.user.id ? 'active' : ''}" 
+                     onclick="selectUser('${userItem.user.id}')">
+                    <div class="avatar" style="width: 35px; height: 35px;">${getInitials(userItem.user.first_name, userItem.user.last_name)}</div>
+                    <div class="user-status ${userItem.is_online ? 'online' : 'offline'}"></div>
+                    <div class="user-info-chat">
+                        <div class="user-name">${userItem.user.first_name} ${userItem.user.last_name}</div>
+                        <div class="user-nickname">@${userItem.user.nickname}</div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function selectUser(userId) {
+            const userItem = appState.users.find(u => u.user.id === userId);
+            if (!userItem) return;
+            
+            appState.selectedUser = userItem.user;
+            appState.messages = [];
+            appState.currentPage = 1;
+            appState.hasMoreMessages = false;
+            
+            // Update UI
+            renderUsers();
+            elements.chatHeader.innerHTML = `
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <div class="avatar" style="width: 35px; height: 35px;">${getInitials(appState.selectedUser.first_name, appState.selectedUser.last_name)}</div>
+                    <div>
+                        <div style="font-weight: 600;">${appState.selectedUser.first_name} ${appState.selectedUser.last_name}</div>
+                        <div style="font-size: 12px; color: #666;">@${appState.selectedUser.nickname}</div>
+                    </div>
+                </div>
+            `;
+            elements.chatInput.style.display = 'block';
+            
+            // Load chat history
+            await loadChatHistory();
+
+            // Attach debounced scroll handler to load older messages when scrolled to top
+            const onScrollLoadMore = async () => {
+                if (elements.chatMessages.scrollTop <= 50) {
+                    await loadMoreMessages();
+                }
+            };
+            elements.chatMessages.onscroll = debounce(onScrollLoadMore, 300);
+        }
+
+        async function loadChatHistory(page = 1) {
+            try {
+                const result = await apiCall(`/chat/${appState.selectedUser.id}?page=${page}&limit=10`);
+                
+                if (page === 1) {
+                    appState.messages = result.messages || [];
+                } else {
+                    appState.messages = [...(result.messages || []), ...appState.messages];
+                }
+                
+                appState.hasMoreMessages = result.has_more;
+                renderMessages();
+                
+                if (page === 1) {
+                    scrollToBottom();
+                }
+            } catch (error) {
+                console.error('Failed to load chat history:', error);
+            }
+        }
+
+        function renderMessages() {
+            const container = elements.chatMessages;
+            
+            let html = '';
+            
+            if (appState.hasMoreMessages) {
+                if (appState.isLoadingMoreMessages) {
+                    html += '<div class="text-center mb-3"><span class="loading"></span></div>';
+                } else {
+                    html += '<div class="text-center mb-3" style="color:#666;font-size:12px;">Scroll up to load more</div>';
+                }
+            }
+            
+            html += appState.messages.map(message => `
+                <div class="message ${message.from_user_id === appState.currentUser.id ? 'own' : ''}">
+                    <div class="message-bubble">
+                        <div class="message-text">${message.content}</div>
+                        <div class="message-time">${formatTime(message.timestamp)}</div>
+                    </div>
+                </div>
+            `).join('');
+            
+            if (appState.messages.length === 0) {
+                html = '<div class="text-center" style="padding: 50px; color: #666;">No messages yet. Start the conversation!</div>';
+            }
+            
+            container.innerHTML = html;
+        }
+
+        async function loadMoreMessages() {
+            if (appState.isLoadingMoreMessages || !appState.hasMoreMessages) return;
+            const now = Date.now();
+            if (now - appState.lastLoadAt < 500) return; // throttle to avoid spamming
+            appState.isLoadingMoreMessages = true;
+            appState.lastLoadAt = now;
+
+            const container = elements.chatMessages;
+            const prevHeight = container.scrollHeight;
+            const prevTop = container.scrollTop;
+
+            try {
+                await loadChatHistory(appState.currentPage + 1);
+                appState.currentPage++;
+
+                const newHeight = container.scrollHeight;
+                container.scrollTop = newHeight - prevHeight + prevTop; // preserve view position
+            } catch (e) {
+                // no-op, render/alerts handled upstream
+            } finally {
+                appState.isLoadingMoreMessages = false;
+            }
+        }
+
+        async function sendMessage(content) {
+            try {
+                const message = await apiCall('/chat/send', 'POST', {
+                    to_user_id: appState.selectedUser.id,
+                    content: content
+                });
+                
+                appState.messages.push(message);
+                renderMessages();
+                scrollToBottom();
+                
+                elements.messageInput.value = '';
+            } catch (error) {
+                showAlert('Failed to send message', 'danger');
+            }
+        }
+
+        function scrollToBottom() {
+            setTimeout(() => {
+                elements.chatMessages.scrollTop = elements.chatMessages.scrollHeight;
+            }, 100);
+        }
+
+        // Admin Functions
+        async function loadAdminData() {
+            try {
+                const [stats, users] = await Promise.all([
+                    apiCall('/admin/stats'),
+                    apiCall('/admin/users')
+                ]);
+                
+                renderAdminStats(stats);
+                renderAdminUsers(users);
+            } catch (error) {
+                showAlert('Failed to load admin data', 'danger');
+            }
+        }
+
+        function renderAdminStats(stats) {
+            const container = document.getElementById('stats-grid');
+            
+            container.innerHTML = `
+                <div class="stat-card">
+                    <div class="stat-number">${stats.total_users}</div>
+                    <div class="stat-label">Total Users</div>
+                    <div class="stat-change">+${stats.recent_users} this week</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${stats.total_posts}</div>
+                    <div class="stat-label">Total Posts</div>
+                    <div class="stat-change">+${stats.recent_posts} this week</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${stats.total_comments}</div>
+                    <div class="stat-label">Total Comments</div>
+                    <div class="stat-change">+${stats.recent_comments} this week</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${stats.total_messages}</div>
+                    <div class="stat-label">Total Messages</div>
+                    <div class="stat-change">+${stats.recent_messages} this week</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${stats.active_users}</div>
+                    <div class="stat-label">Online Users</div>
+                    <div class="stat-change">Currently connected</div>
+                </div>
+            `;
+        }
+
+        function renderAdminUsers(users) {
+            const tbody = document.getElementById('users-table-body');
+            
+            tbody.innerHTML = users.map(user => `
+                <tr>
+                    <td>
+                        <div>
+                            <div style="font-weight: 500;">${user.first_name} ${user.last_name}</div>
+                            <div style="font-size: 12px; color: #666;">@${user.nickname}</div>
+                        </div>
+                    </td>
+                    <td>${user.email}</td>
+                    <td>${new Date(user.created_at).toLocaleDateString()}</td>
+                    <td>${user.posts_count}</td>
+                    <td>${user.comments_count}</td>
+                    <td>${user.messages_sent}</td>
+                    <td>${user.is_admin ? '<span style="background: #e3f2fd; padding: 2px 8px; border-radius: 12px; font-size: 12px;">Admin</span>' : ''}</td>
+                    <td>
+                        ${!user.is_admin ? `<button class="btn btn-danger" style="font-size: 12px; padding: 4px 8px;" onclick="deleteUser('${user.id}')">Delete</button>` : ''}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function deleteUser(userId) {
+            if (!confirm('Are you sure you want to delete this user and all their data?')) return;
+            
+            try {
+                await apiCall(`/admin/users/${userId}`, 'DELETE');
+                showAlert('User deleted successfully');
+                loadAdminData();
+            } catch (error) {
+                showAlert('Failed to delete user', 'danger');
+            }
+        }
+
+        async function exportData(type) {
+            try {
+                const response = await fetch(`${API_BASE}/admin/export/${type}`, {
+                    credentials: 'include'
+                });
+                
+                if (!response.ok) {
+                    throw new Error('Export failed');
+                }
+                
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${type}-export-${new Date().toISOString().split('T')[0]}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                
+                showAlert(`${type} data exported successfully`);
+            } catch (error) {
+                showAlert(`Failed to export ${type} data`, 'danger');
+            }
+        }
+
+        // Event Listeners
+        elements.showRegister.addEventListener('click', (e) => {
+            e.preventDefault();
+            elements.loginForm.classList.add('hidden');
+            elements.registerForm.classList.remove('hidden');
+        });
+
+        elements.showLogin.addEventListener('click', (e) => {
+            e.preventDefault();
+            elements.registerForm.classList.add('hidden');
+            elements.loginForm.classList.remove('hidden');
+        });
+
+        elements.loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
+            await login(email, password);
+        });
+
+        elements.registerForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const userData = {
+                nickname: document.getElementById('reg-nickname').value,
+                email: document.getElementById('reg-email').value,
+                password: document.getElementById('reg-password').value,
+                first_name: document.getElementById('reg-firstname').value,
+                last_name: document.getElementById('reg-lastname').value,
+                age: parseInt(document.getElementById('reg-age').value),
+                gender: document.getElementById('reg-gender').value
+            };
+            await register(userData);
+        });
+
+        elements.logoutBtn.addEventListener('click', logout);
+
+        elements.createPostForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const title = document.getElementById('post-title').value;
+            const content = document.getElementById('post-content').value;
+            const category = document.getElementById('post-category').value;
+            await createPost(title, content, category);
+        });
+
+        elements.chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const content = elements.messageInput.value.trim();
+            if (content && appState.selectedUser) {
+                await sendMessage(content);
+            }
+        });
+
+        elements.closeModal.addEventListener('click', () => {
+            elements.postModal.classList.add('hidden');
+        });
+
+        // Tab switching
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                switchTab(btn.dataset.tab);
+            });
+        });
+
+        // Click outside modal to close
+        elements.postModal.addEventListener('click', (e) => {
+            if (e.target === elements.postModal) {
+                elements.postModal.classList.add('hidden');
+            }
+        });
+
+    // Check if user is logged in
+    async function checkAuth() {
+        try {
+            const user = await apiCall('/auth/me');
+            appState.currentUser = user;
+            showMainApp();
+        } catch (error) {
+            console.log('Not authenticated, showing auth section');
+            showAuthSection();
+            updateConnectionStatus(false);
+        }
+    }
+
+        // Initialize the application
+        checkAuth();
+    </script>
+</body>
+</html>
