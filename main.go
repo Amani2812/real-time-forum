@@ -71,6 +71,8 @@ type Post struct {
 	AuthorName     string    `json:"author_name"`
 	CreatedAt      time.Time `json:"created_at"`
 	CommentCount   int       `json:"comment_count"`
+	LikeCount      int       `json:"like_count"`
+	IsLiked        bool      `json:"is_liked"`
 }
 
 type Comment struct {
@@ -89,6 +91,15 @@ type ChatMessage struct {
 	ToUser    string    `json:"to_user_id"`
 	Content   string    `json:"content"`
 	Timestamp time.Time `json:"timestamp"`
+}
+
+type Like struct {
+	ID        string    `json:"id"`
+	PostID    string    `json:"post_id"`
+	UserID    string    `json:"user_id"`
+	Username  string    `json:"username"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type Session struct {
@@ -122,6 +133,7 @@ func main() {
 	http.HandleFunc("/api/posts", postsHandler)
 	http.HandleFunc("/api/posts/", postDetailHandler)
 	http.HandleFunc("/api/comments", commentsHandler)
+	http.HandleFunc("/api/likes/", likesHandler)
 	http.HandleFunc("/api/users/online", onlineUsersHandler)
 	http.HandleFunc("/api/chat/", chatHandler)
 	http.HandleFunc("/api/chat/send", sendMessageHandler)
@@ -176,6 +188,15 @@ func initDB() {
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY (post_id) REFERENCES posts (id),
 			FOREIGN KEY (user_id) REFERENCES users (id)
+		)`,
+		`CREATE TABLE IF NOT EXISTS likes (
+			id TEXT PRIMARY KEY,
+			post_id TEXT NOT NULL,
+			user_id TEXT NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (post_id) REFERENCES posts (id),
+			FOREIGN KEY (user_id) REFERENCES users (id),
+			UNIQUE(post_id, user_id)
 		)`,
 		`CREATE TABLE IF NOT EXISTS messages (
 			id TEXT PRIMARY KEY,
@@ -485,7 +506,22 @@ func postsHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case "GET":
-		rows, err := db.Query("SELECT p.id, p.user_id, p.title, p.content, p.category, p.author_nickname, p.author_name, p.created_at, (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count FROM posts p ORDER BY p.created_at DESC LIMIT 50")
+		// Get current user to check if they liked posts
+		currentUser, err := getCurrentUser(r)
+		userID := ""
+		if err == nil {
+			userID = currentUser.ID
+		}
+
+		query := `
+			SELECT p.id, p.user_id, p.title, p.content, p.category, p.author_nickname, p.author_name, p.created_at,
+			(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count,
+			(SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
+			CASE WHEN ? != '' AND EXISTS(SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = ?) THEN 1 ELSE 0 END AS is_liked
+			FROM posts p 
+			ORDER BY p.created_at DESC LIMIT 50`
+
+		rows, err := db.Query(query, userID, userID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -495,10 +531,12 @@ func postsHandler(w http.ResponseWriter, r *http.Request) {
 		var posts []Post
 		for rows.Next() {
 			var post Post
-			err := rows.Scan(&post.ID, &post.UserID, &post.Title, &post.Content, &post.Category, &post.AuthorNickname, &post.AuthorName, &post.CreatedAt, &post.CommentCount)
+			var isLikedInt int
+			err := rows.Scan(&post.ID, &post.UserID, &post.Title, &post.Content, &post.Category, &post.AuthorNickname, &post.AuthorName, &post.CreatedAt, &post.CommentCount, &post.LikeCount, &isLikedInt)
 			if err != nil {
 				continue
 			}
+			post.IsLiked = isLikedInt == 1
 			posts = append(posts, post)
 		}
 
@@ -543,6 +581,8 @@ func postsHandler(w http.ResponseWriter, r *http.Request) {
 			AuthorName:     authorName,
 			CreatedAt:      time.Now(),
 			CommentCount:   0,
+			LikeCount:      0,
+			IsLiked:        false,
 		}
 
 		// Broadcast new post to all connected clients
@@ -593,9 +633,25 @@ func postDetailHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Get current user to check if they liked the post
+	currentUser, err := getCurrentUser(r)
+	userID := ""
+	if err == nil {
+		userID = currentUser.ID
+	}
+
 	var post Post
-	err := db.QueryRow("SELECT p.id, p.user_id, p.title, p.content, p.category, p.author_nickname, p.author_name, p.created_at, (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count FROM posts p WHERE p.id = ?", postID).
-		Scan(&post.ID, &post.UserID, &post.Title, &post.Content, &post.Category, &post.AuthorNickname, &post.AuthorName, &post.CreatedAt, &post.CommentCount)
+	var isLikedInt int
+	query := `
+		SELECT p.id, p.user_id, p.title, p.content, p.category, p.author_nickname, p.author_name, p.created_at,
+		(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count,
+		(SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
+		CASE WHEN ? != '' AND EXISTS(SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = ?) THEN 1 ELSE 0 END AS is_liked
+		FROM posts p WHERE p.id = ?`
+
+	err = db.QueryRow(query, userID, userID, postID).
+		Scan(&post.ID, &post.UserID, &post.Title, &post.Content, &post.Category, &post.AuthorNickname, &post.AuthorName, &post.CreatedAt, &post.CommentCount, &post.LikeCount, &isLikedInt)
+	post.IsLiked = isLikedInt == 1
 
 	if err != nil {
 		http.Error(w, "Post not found", http.StatusNotFound)
@@ -679,7 +735,20 @@ func onlineUsersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := db.Query("SELECT id, nickname, first_name, last_name FROM users WHERE id != ?", currentUser.ID)
+	// Query users with last message timestamp for Discord-like ordering
+	query := `
+		SELECT DISTINCT u.id, u.nickname, u.first_name, u.last_name, 
+		       COALESCE(MAX(m.timestamp), '1900-01-01') as last_message_time
+		FROM users u 
+		LEFT JOIN messages m ON (
+			(m.from_user_id = ? AND m.to_user_id = u.id) OR 
+			(m.from_user_id = u.id AND m.to_user_id = ?)
+		)
+		WHERE u.id != ?
+		GROUP BY u.id, u.nickname, u.first_name, u.last_name
+		ORDER BY last_message_time DESC, u.first_name ASC, u.last_name ASC`
+
+	rows, err := db.Query(query, currentUser.ID, currentUser.ID, currentUser.ID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -689,7 +758,8 @@ func onlineUsersHandler(w http.ResponseWriter, r *http.Request) {
 	var users []map[string]interface{}
 	for rows.Next() {
 		var user User
-		err := rows.Scan(&user.ID, &user.Nickname, &user.FirstName, &user.LastName)
+		var lastMessageTime string
+		err := rows.Scan(&user.ID, &user.Nickname, &user.FirstName, &user.LastName, &lastMessageTime)
 		if err != nil {
 			continue
 		}
@@ -703,8 +773,9 @@ func onlineUsersHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		users = append(users, map[string]interface{}{
-			"user":      user,
-			"is_online": isOnline,
+			"user":              user,
+			"is_online":         isOnline,
+			"last_message_time": lastMessageTime,
 		})
 	}
 
@@ -835,7 +906,7 @@ func sendMessageHandler(w http.ResponseWriter, r *http.Request) {
 		Timestamp: time.Now(),
 	}
 
-	// Send real-time message
+	// Send real-time message with improved format
 	wsMessage := Message{
 		Type: "new_message",
 		Data: map[string]interface{}{
@@ -846,11 +917,12 @@ func sendMessageHandler(w http.ResponseWriter, r *http.Request) {
 				"content":      message.Content,
 				"timestamp":    message.Timestamp.Format(time.RFC3339),
 			},
-			"from_user": map[string]string{
+			"from_user": map[string]interface{}{
 				"id":         currentUser.ID,
 				"nickname":   currentUser.Nickname,
 				"first_name": currentUser.FirstName,
 				"last_name":  currentUser.LastName,
+				"full_name":  currentUser.FirstName + " " + currentUser.LastName,
 			},
 		},
 	}
@@ -902,16 +974,16 @@ func adminStatsHandler(w http.ResponseWriter, r *http.Request) {
 	activeUsers := len(hub.clients)
 
 	stats := map[string]interface{}{
-		"total_users":      totalUsers,
-		"total_posts":      totalPosts,
-		"total_comments":   totalComments,
-		"total_messages":   totalMessages,
-		"recent_users":     recentUsers,
-		"recent_posts":     recentPosts,
-		"recent_comments":  recentComments,
-		"recent_messages":  recentMessages,
-		"active_users":     activeUsers,
-		"categories":       []map[string]interface{}{},
+		"total_users":     totalUsers,
+		"total_posts":     totalPosts,
+		"total_comments":  totalComments,
+		"total_messages":  totalMessages,
+		"recent_users":    recentUsers,
+		"recent_posts":    recentPosts,
+		"recent_comments": recentComments,
+		"recent_messages": recentMessages,
+		"active_users":    activeUsers,
+		"categories":      []map[string]interface{}{},
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -968,6 +1040,150 @@ func adminUsersHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(users)
+}
+
+func likesHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+
+	user, err := getCurrentUser(r)
+	if err != nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	// Extract post ID from URL path
+	path := strings.TrimPrefix(r.URL.Path, "/api/likes/")
+	parts := strings.Split(path, "/")
+	if len(parts) == 0 {
+		http.Error(w, "Invalid URL", http.StatusBadRequest)
+		return
+	}
+	postID := parts[0]
+
+	switch r.Method {
+	case "POST":
+		// Like a post
+		likeID := uuid.Must(uuid.NewV4()).String()
+
+		// Check if already liked
+		var exists bool
+		err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM likes WHERE post_id = ? AND user_id = ?)", postID, user.ID).Scan(&exists)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		if exists {
+			http.Error(w, "Already liked", http.StatusBadRequest)
+			return
+		}
+
+		_, err = db.Exec("INSERT INTO likes (id, post_id, user_id) VALUES (?, ?, ?)", likeID, postID, user.ID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// Get updated like count
+		var likeCount int
+		db.QueryRow("SELECT COUNT(*) FROM likes WHERE post_id = ?", postID).Scan(&likeCount)
+
+		// Broadcast like update to all connected clients
+		wsMessage := Message{
+			Type: "new_like",
+			Data: map[string]interface{}{
+				"post_id":       postID,
+				"user_id":       user.ID,
+				"user_nickname": user.Nickname,
+				"user_name":     user.FirstName + " " + user.LastName,
+				"like_count":    likeCount,
+			},
+		}
+		msgBytes, _ := json.Marshal(wsMessage)
+		hub.broadcast <- msgBytes
+
+		log.Printf("Post liked by %s: %s", user.Nickname, postID)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"message":    "Post liked",
+			"like_count": likeCount,
+		})
+
+	case "DELETE":
+		// Unlike a post
+		result, err := db.Exec("DELETE FROM likes WHERE post_id = ? AND user_id = ?", postID, user.ID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		rowsAffected, _ := result.RowsAffected()
+		if rowsAffected == 0 {
+			http.Error(w, "Like not found", http.StatusNotFound)
+			return
+		}
+
+		// Get updated like count
+		var likeCount int
+		db.QueryRow("SELECT COUNT(*) FROM likes WHERE post_id = ?", postID).Scan(&likeCount)
+
+		// Broadcast unlike update to all connected clients
+		wsMessage := Message{
+			Type: "remove_like",
+			Data: map[string]interface{}{
+				"post_id":    postID,
+				"user_id":    user.ID,
+				"like_count": likeCount,
+			},
+		}
+		msgBytes, _ := json.Marshal(wsMessage)
+		hub.broadcast <- msgBytes
+
+		log.Printf("Post unliked by %s: %s", user.Nickname, postID)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"message":    "Post unliked",
+			"like_count": likeCount,
+		})
+
+	case "GET":
+		// Get list of users who liked the post
+		if len(parts) > 1 && parts[1] == "users" {
+			rows, err := db.Query(`
+				SELECT l.id, l.post_id, l.user_id, u.nickname, u.first_name, u.last_name, l.created_at 
+				FROM likes l 
+				JOIN users u ON l.user_id = u.id 
+				WHERE l.post_id = ? 
+				ORDER BY l.created_at DESC`, postID)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			defer rows.Close()
+
+			var likes []Like
+			for rows.Next() {
+				var like Like
+				var firstName, lastName string
+				err := rows.Scan(&like.ID, &like.PostID, &like.UserID, &like.Username, &firstName, &lastName, &like.CreatedAt)
+				if err != nil {
+					continue
+				}
+				like.Name = firstName + " " + lastName
+				likes = append(likes, like)
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(likes)
+		} else {
+			http.Error(w, "Invalid endpoint", http.StatusBadRequest)
+		}
+	}
 }
 
 func exportHandler(w http.ResponseWriter, r *http.Request) {
