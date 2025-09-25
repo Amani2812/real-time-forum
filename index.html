@@ -620,6 +620,25 @@
             color: #666;
         }
 
+        /* New post notification */
+        .new-post-notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #28a745;
+            color: white;
+            padding: 12px 20px;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1001;
+            transform: translateX(400px);
+            transition: transform 0.3s ease;
+        }
+
+        .new-post-notification.show {
+            transform: translateX(0);
+        }
+
         /* Responsive Design */
         @media (max-width: 768px) {
             .chat-layout {
@@ -875,6 +894,11 @@
         </div>
     </div>
 
+    <!-- New Post Notification -->
+    <div id="new-post-notification" class="new-post-notification">
+        New post available! <button onclick="refreshPosts()" style="background: none; border: none; color: white; text-decoration: underline; cursor: pointer;">Refresh</button>
+    </div>
+
     <script>
         // Application State
         const appState = {
@@ -888,7 +912,8 @@
             currentPage: 1,
             hasMoreMessages: false,
             isLoadingMoreMessages: false,
-            lastLoadAt: 0
+            lastLoadAt: 0,
+            currentPostId: null
         };
 
         // API Configuration
@@ -916,7 +941,8 @@
             chatForm: document.getElementById('chat-form'),
             postModal: document.getElementById('post-modal'),
             closeModal: document.getElementById('close-modal'),
-            postModalContent: document.getElementById('post-modal-content')
+            postModalContent: document.getElementById('post-modal-content'),
+            newPostNotification: document.getElementById('new-post-notification')
         };
 
         // Utility Functions
@@ -943,6 +969,20 @@
 
         function getInitials(firstName, lastName) {
             return (firstName.charAt(0) + lastName.charAt(0)).toUpperCase();
+        }
+
+        // Throttle utility to limit function calls
+        function throttle(func, delay = 300) {
+            let inThrottle;
+            return function() {
+                const args = arguments;
+                const context = this;
+                if (!inThrottle) {
+                    func.apply(context, args);
+                    inThrottle = true;
+                    setTimeout(() => inThrottle = false, delay);
+                }
+            }
         }
 
         // Debounce utility to limit scroll handler calls
@@ -1044,6 +1084,7 @@
                 elements.adminTab.classList.remove('hidden');
             }
             
+            // Connect WebSocket and load initial data
             connectWebSocket();
             loadPosts();
             switchTab('feed');
@@ -1076,43 +1117,46 @@
 
         // WebSocket Functions
         function connectWebSocket() {
-     if (!appState.currentUser) {
-            console.log('No user authenticated, skipping WebSocket connection');
-            return;
-        }
-                const wsUrl = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
-        const wsPath = `${wsUrl}${window.location.host}/ws`;
+            // Only connect if user is authenticated
+            if (!appState.currentUser) {
+                console.log('No user authenticated, skipping WebSocket connection');
+                return;
+            }
 
-               console.log('Connecting to WebSocket:', wsPath);
-        appState.socket = new WebSocket(wsPath);
+            const wsUrl = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+            const wsPath = `${wsUrl}${window.location.host}/ws`;
 
-       appState.socket.onopen = function() {
-            console.log('WebSocket connected');
-            updateConnectionStatus(true);
-        };
+            console.log('Connecting to WebSocket:', wsPath);
+            appState.socket = new WebSocket(wsPath);
 
-        appState.socket.onclose = function() {
-            console.log('WebSocket disconnected');
-            updateConnectionStatus(false);
+            appState.socket.onopen = function() {
+                console.log('WebSocket connected');
+                updateConnectionStatus(true);
+            };
+
+            appState.socket.onclose = function() {
+                console.log('WebSocket disconnected');
+                updateConnectionStatus(false);
                 
-            setTimeout(() => {
-                if (appState.currentUser) {
-                    console.log('Attempting to reconnect WebSocket...');
-                    connectWebSocket();
-                }
-            }, 3000);
-        };
+                // Attempt to reconnect after 3 seconds if user is still logged in
+                setTimeout(() => {
+                    if (appState.currentUser) {
+                        console.log('Attempting to reconnect WebSocket...');
+                        connectWebSocket();
+                    }
+                }, 3000);
+            };
 
-                 appState.socket.onerror = function(error) {
-            console.error('WebSocket error:', error);
-            updateConnectionStatus(false);
-        };
+            appState.socket.onerror = function(error) {
+                console.error('WebSocket error:', error);
+                updateConnectionStatus(false);
+            };
 
-        appState.socket.onmessage = function(event) {
-            const data = JSON.parse(event.data);
-            handleWebSocketMessage(data);
-        };
-    }
+            appState.socket.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                handleWebSocketMessage(data);
+            };
+        }
 
         function updateConnectionStatus(connected) {
             const dot = elements.connectionStatus.querySelector('.connection-dot');
@@ -1128,22 +1172,53 @@
         }
 
         function handleWebSocketMessage(data) {
+            console.log('WebSocket message received:', data);
+            
             if (data.type === 'new_message') {
                 const { message, from_user } = data.data;
                 
-                // Add message to chat if it's from the selected user
-                if (appState.selectedUser && message.from_user_id === appState.selectedUser.id) {
+                // Add message to chat if it's from the selected user or sent by current user
+                if (appState.selectedUser && (
+                    message.from_user_id === appState.selectedUser.id ||
+                    message.to_user_id === appState.selectedUser.id
+                )) {
                     appState.messages.push(message);
                     renderMessages();
                     scrollToBottom();
                 }
                 
-                // Show notification
-                showAlert(`New message from ${from_user.first_name}`);
+                // Show notification only if message is from another user
+                if (message.from_user_id !== appState.currentUser.id) {
+                    showAlert(`New message from ${from_user.first_name}`);
+                }
                 
                 // Update user list to reflect new message order
                 if (appState.currentTab === 'chat') {
                     loadUsers();
+                }
+            } else if (data.type === 'new_post') {
+                // Show notification for new post
+                if (data.data.user_id !== appState.currentUser.id && appState.currentTab === 'feed') {
+                    showNewPostNotification();
+                }
+            } else if (data.type === 'new_comment') {
+                const comment = data.data;
+                
+                // Update comment count in feed state
+                const idx = appState.posts.findIndex(p => p.id === comment.post_id);
+                if (idx !== -1) {
+                    if (typeof appState.posts[idx].comment_count !== 'number') {
+                        appState.posts[idx].comment_count = 0;
+                    }
+                    appState.posts[idx].comment_count += 1;
+                    if (appState.currentTab === 'feed') {
+                        renderPosts();
+                    }
+                }
+                
+                // Refresh comments if viewing this post in the modal
+                if (appState.currentPostId === comment.post_id) {
+                    showPostDetail(comment.post_id);
                 }
             } else if (data.type === 'user_status') {
                 // Update user online status
@@ -1151,6 +1226,18 @@
                     loadUsers();
                 }
             }
+        }
+
+        function showNewPostNotification() {
+            elements.newPostNotification.classList.add('show');
+            setTimeout(() => {
+                elements.newPostNotification.classList.remove('show');
+            }, 5000);
+        }
+
+        function refreshPosts() {
+            loadPosts();
+            elements.newPostNotification.classList.remove('show');
         }
 
         // Posts Functions
@@ -1185,6 +1272,12 @@
                     </div>
                     <div class="post-title">${post.title}</div>
                     <div class="post-content">${post.content}</div>
+                    <div class="post-footer" style="display:flex; align-items:center; justify-content: space-between; margin-top:10px;">
+                        <div style="font-size: 13px; color: #666;">
+                            💬 ${post.comment_count || 0} comment${(post.comment_count || 0) === 1 ? '' : 's'}
+                        </div>
+                        <button class="btn btn-outline" onclick="event.stopPropagation(); showPostDetail('${post.id}')">View &amp; Comment</button>
+                    </div>
                 </div>
             `).join('');
         }
@@ -1205,11 +1298,13 @@
                 elements.createPostForm.reset();
             } catch (error) {
                 showAlert('Failed to create post', 'danger');
+                console.error('Create post error:', error);
             }
         }
 
         async function showPostDetail(postId) {
             try {
+                appState.currentPostId = postId;
                 const post = await apiCall(`/posts/${postId}`);
                 const comments = await apiCall(`/posts/${postId}/comments`);
                 
@@ -1259,7 +1354,7 @@
                     const textarea = commentForm.querySelector('textarea');
                     await addComment(postId, textarea.value);
                     textarea.value = '';
-                    showPostDetail(postId); // Refresh
+                    // No need to refresh manually, WebSocket will handle it
                 };
                 
                 elements.postModal.classList.remove('hidden');
@@ -1320,6 +1415,7 @@
             appState.messages = [];
             appState.currentPage = 1;
             appState.hasMoreMessages = false;
+            appState.isLoadingMoreMessages = false;
             
             // Update UI
             renderUsers();
@@ -1336,15 +1432,17 @@
             
             // Load chat history
             await loadChatHistory();
-
-            // Attach debounced scroll handler to load older messages when scrolled to top
-            const onScrollLoadMore = async () => {
-                if (elements.chatMessages.scrollTop <= 50) {
-                    await loadMoreMessages();
-                }
-            };
-            elements.chatMessages.onscroll = debounce(onScrollLoadMore, 300);
         }
+
+        // Throttled function for loading more messages
+        const throttledLoadMoreMessages = throttle(async function() {
+            if (appState.isLoadingMoreMessages || !appState.hasMoreMessages) return;
+            
+            appState.isLoadingMoreMessages = true;
+            await loadChatHistory(appState.currentPage + 1);
+            appState.currentPage++;
+            appState.isLoadingMoreMessages = false;
+        }, 1000);
 
         async function loadChatHistory(page = 1) {
             try {
@@ -1373,11 +1471,7 @@
             let html = '';
             
             if (appState.hasMoreMessages) {
-                if (appState.isLoadingMoreMessages) {
-                    html += '<div class="text-center mb-3"><span class="loading"></span></div>';
-                } else {
-                    html += '<div class="text-center mb-3" style="color:#666;font-size:12px;">Scroll up to load more</div>';
-                }
+                html += '<div class="text-center mb-3"><button class="btn btn-outline" onclick="throttledLoadMoreMessages()">Load More Messages</button></div>';
             }
             
             html += appState.messages.map(message => `
@@ -1396,30 +1490,6 @@
             container.innerHTML = html;
         }
 
-        async function loadMoreMessages() {
-            if (appState.isLoadingMoreMessages || !appState.hasMoreMessages) return;
-            const now = Date.now();
-            if (now - appState.lastLoadAt < 500) return; // throttle to avoid spamming
-            appState.isLoadingMoreMessages = true;
-            appState.lastLoadAt = now;
-
-            const container = elements.chatMessages;
-            const prevHeight = container.scrollHeight;
-            const prevTop = container.scrollTop;
-
-            try {
-                await loadChatHistory(appState.currentPage + 1);
-                appState.currentPage++;
-
-                const newHeight = container.scrollHeight;
-                container.scrollTop = newHeight - prevHeight + prevTop; // preserve view position
-            } catch (e) {
-                // no-op, render/alerts handled upstream
-            } finally {
-                appState.isLoadingMoreMessages = false;
-            }
-        }
-
         async function sendMessage(content) {
             try {
                 const message = await apiCall('/chat/send', 'POST', {
@@ -1427,10 +1497,7 @@
                     content: content
                 });
                 
-                appState.messages.push(message);
-                renderMessages();
-                scrollToBottom();
-                
+                // Message will be added via WebSocket
                 elements.messageInput.value = '';
             } catch (error) {
                 showAlert('Failed to send message', 'danger');
@@ -1604,6 +1671,7 @@
 
         elements.closeModal.addEventListener('click', () => {
             elements.postModal.classList.add('hidden');
+            appState.currentPostId = null;
         });
 
         // Tab switching
@@ -1617,21 +1685,21 @@
         elements.postModal.addEventListener('click', (e) => {
             if (e.target === elements.postModal) {
                 elements.postModal.classList.add('hidden');
+                appState.currentPostId = null;
             }
         });
 
-    // Check if user is logged in
-    async function checkAuth() {
-        try {
-            const user = await apiCall('/auth/me');
-            appState.currentUser = user;
-            showMainApp();
-        } catch (error) {
-            console.log('Not authenticated, showing auth section');
-            showAuthSection();
-            updateConnectionStatus(false);
+        // Check if user is logged in
+        async function checkAuth() {
+            try {
+                const user = await apiCall('/auth/me');
+                appState.currentUser = user;
+                showMainApp();
+            } catch (error) {
+                console.log('Not authenticated, showing auth section');
+                showAuthSection();
+            }
         }
-    }
 
         // Initialize the application
         checkAuth();

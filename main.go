@@ -1,39 +1,25 @@
- .
- ddpackage main
-
+package main
 
 import (
-"crypto/rand"
-"database/sql"
-"encoding/hex"
-"encoding/json"
-"fmt"
-"log"
-"net/http"
-"os"
-"strconv"
-"strings"
-"time"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
-
-"github.com/gofrs/uuid"
-"github.com/gorilla/websocket"
-_ "github.com/mattn/go-sqlite3"
-"golang.org/x/crypto/bcrypt"
+	"github.com/gofrs/uuid"
+	"github.com/gorilla/websocket"
+	_ "github.com/mattn/go-sqlite3"
+	"golang.org/x/crypto/bcrypt"
 )
-
 
 // Database
 var db *sql.DB
-
-// Sessions map and Session struct for session management
-type Session struct {
-	ID     string
-	UserID string
-	Expiry time.Time
-}
-
-var sessions = make(map[string]Session)
 
 // WebSocket upgrader
 var upgrader = websocket.Upgrader{
@@ -48,13 +34,6 @@ type Hub struct {
 	broadcast  chan []byte
 	register   chan *Client
 	unregister chan *Client
-}
-
-var hub = &Hub{
-	clients:    make(map[*Client]bool),
-	broadcast:  make(chan []byte),
-	register:   make(chan *Client),
-	unregister: make(chan *Client),
 }
 
 type Client struct {
@@ -91,6 +70,7 @@ type Post struct {
 	AuthorNickname string    `json:"author_nickname"`
 	AuthorName     string    `json:"author_name"`
 	CreatedAt      time.Time `json:"created_at"`
+	CommentCount   int       `json:"comment_count"`
 }
 
 type Comment struct {
@@ -109,6 +89,49 @@ type ChatMessage struct {
 	ToUser    string    `json:"to_user_id"`
 	Content   string    `json:"content"`
 	Timestamp time.Time `json:"timestamp"`
+}
+
+type Session struct {
+	ID     string    `json:"id"`
+	UserID string    `json:"user_id"`
+	Expiry time.Time `json:"expiry"`
+}
+
+// Global variables
+var hub *Hub
+
+func main() {
+	// Initialize database
+	initDB()
+
+	// Initialize WebSocket hub
+	hub = &Hub{
+		broadcast:  make(chan []byte),
+		register:   make(chan *Client),
+		unregister: make(chan *Client),
+		clients:    make(map[*Client]bool),
+	}
+	go hub.run()
+
+	// Routes
+	http.HandleFunc("/", serveHome)
+	http.HandleFunc("/api/auth/register", registerHandler)
+	http.HandleFunc("/api/auth/login", loginHandler)
+	http.HandleFunc("/api/auth/logout", logoutHandler)
+	http.HandleFunc("/api/auth/me", meHandler)
+	http.HandleFunc("/api/posts", postsHandler)
+	http.HandleFunc("/api/posts/", postDetailHandler)
+	http.HandleFunc("/api/comments", commentsHandler)
+	http.HandleFunc("/api/users/online", onlineUsersHandler)
+	http.HandleFunc("/api/chat/", chatHandler)
+	http.HandleFunc("/api/chat/send", sendMessageHandler)
+	http.HandleFunc("/api/admin/stats", adminStatsHandler)
+	http.HandleFunc("/api/admin/users", adminUsersHandler)
+	http.HandleFunc("/api/admin/export/", exportHandler)
+	http.HandleFunc("/ws", wsHandler)
+
+	fmt.Println("Server starting on http://localhost:8080")
+	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 
 func initDB() {
@@ -163,6 +186,13 @@ func initDB() {
 			FOREIGN KEY (from_user_id) REFERENCES users (id),
 			FOREIGN KEY (to_user_id) REFERENCES users (id)
 		)`,
+		`CREATE TABLE IF NOT EXISTS sessions (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL,
+			expiry DATETIME NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (user_id) REFERENCES users (id)
+		)`,
 	}
 
 	for _, query := range createTables {
@@ -170,6 +200,12 @@ func initDB() {
 		if err != nil {
 			log.Fatal(err)
 		}
+	}
+
+	// Clean up expired sessions on startup
+	_, err = db.Exec("DELETE FROM sessions WHERE expiry < datetime('now')")
+	if err != nil {
+		log.Printf("Failed to clean up expired sessions: %v", err)
 	}
 }
 
@@ -193,28 +229,58 @@ func checkPassword(password, hash string) bool {
 	return err == nil
 }
 
+func createSession(userID string) (string, error) {
+	sessionID := generateSessionID()
+	expiry := time.Now().Add(24 * time.Hour)
+
+	_, err := db.Exec("INSERT INTO sessions (id, user_id, expiry) VALUES (?, ?, ?)", sessionID, userID, expiry)
+	if err != nil {
+		return "", err
+	}
+
+	return sessionID, nil
+}
+
+func deleteSession(sessionID string) error {
+	_, err := db.Exec("DELETE FROM sessions WHERE id = ?", sessionID)
+	return err
+}
+
+func getSessionUser(sessionID string) (*User, error) {
+	var session Session
+	err := db.QueryRow("SELECT id, user_id, expiry FROM sessions WHERE id = ?", sessionID).
+		Scan(&session.ID, &session.UserID, &session.Expiry)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if session.Expiry.Before(time.Now()) {
+		deleteSession(sessionID) // Clean up expired session
+		return nil, fmt.Errorf("session expired")
+	}
+
+	var user User
+	err = db.QueryRow("SELECT id, nickname, email, first_name, last_name, age, gender, is_admin, created_at FROM users WHERE id = ?", session.UserID).
+		Scan(&user.ID, &user.Nickname, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Gender, &user.IsAdmin, &user.CreatedAt)
+
+	return &user, err
+}
+
 func getCurrentUser(r *http.Request) (*User, error) {
 	cookie, err := r.Cookie("session_id")
 	if err != nil {
 		return nil, err
 	}
 
-	session, exists := sessions[cookie.Value]
-	if !exists || session.Expiry.Before(time.Now()) {
-		return nil, fmt.Errorf("invalid session")
-	}
-
-	var user User
-	err = db.QueryRow("SELECT id, nickname, email, first_name, last_name, age, gender, is_admin, created_at FROM users WHERE id = ?", session.UserID).
-		Scan(&user.ID, &user.Nickname, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Gender, &user.IsAdmin, &user.CreatedAt)
-	
-	return &user, err
+	return getSessionUser(cookie.Value)
 }
 
 func enableCORS(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
 }
 
 func registerHandler(w http.ResponseWriter, r *http.Request) {
@@ -279,11 +345,10 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create session
-	sessionID := generateSessionID()
-	sessions[sessionID] = Session{
-		ID:     sessionID,
-		UserID: userID,
-		Expiry: time.Now().Add(24 * time.Hour),
+	sessionID, err := createSession(userID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	// Set cookie
@@ -292,11 +357,9 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 		Value:    sessionID,
 		Expires:  time.Now().Add(24 * time.Hour),
 		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
 		Path:     "/",
 	})
- 
+
 	user := User{
 		ID:        userID,
 		Nickname:  req.Nickname,
@@ -308,6 +371,8 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 		IsAdmin:   isAdmin,
 		CreatedAt: time.Now(),
 	}
+
+	log.Printf("User registered: %s (%s)", req.Nickname, req.Email)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -339,7 +404,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 
 	var user User
 	var passwordHash string
-	err := db.QueryRow("SELECT id, nickname, email, first_name, last_name, age, gender, is_admin, created_at, password_hash FROM users WHERE email = ? OR nickname = ?", 
+	err := db.QueryRow("SELECT id, nickname, email, first_name, last_name, age, gender, is_admin, created_at, password_hash FROM users WHERE email = ? OR nickname = ?",
 		req.EmailOrNickname, req.EmailOrNickname).
 		Scan(&user.ID, &user.Nickname, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Gender, &user.IsAdmin, &user.CreatedAt, &passwordHash)
 
@@ -349,11 +414,10 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create session
-	sessionID := generateSessionID()
-	sessions[sessionID] = Session{
-		ID:     sessionID,
-		UserID: user.ID,
-		Expiry: time.Now().Add(24 * time.Hour),
+	sessionID, err := createSession(user.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	// Set cookie
@@ -362,11 +426,11 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		Value:    sessionID,
 		Expires:  time.Now().Add(24 * time.Hour),
 		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
 		Path:     "/",
 	})
- 
+
+	log.Printf("User logged in: %s", user.Nickname)
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"message": "Login successful",
@@ -382,7 +446,7 @@ func logoutHandler(w http.ResponseWriter, r *http.Request) {
 
 	cookie, err := r.Cookie("session_id")
 	if err == nil {
-		delete(sessions, cookie.Value)
+		deleteSession(cookie.Value)
 	}
 
 	http.SetCookie(w, &http.Cookie{
@@ -421,7 +485,7 @@ func postsHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case "GET":
-		rows, err := db.Query("SELECT id, user_id, title, content, category, author_nickname, author_name, created_at FROM posts ORDER BY created_at DESC LIMIT 50")
+		rows, err := db.Query("SELECT p.id, p.user_id, p.title, p.content, p.category, p.author_nickname, p.author_name, p.created_at, (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count FROM posts p ORDER BY p.created_at DESC LIMIT 50")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -431,7 +495,7 @@ func postsHandler(w http.ResponseWriter, r *http.Request) {
 		var posts []Post
 		for rows.Next() {
 			var post Post
-			err := rows.Scan(&post.ID, &post.UserID, &post.Title, &post.Content, &post.Category, &post.AuthorNickname, &post.AuthorName, &post.CreatedAt)
+			err := rows.Scan(&post.ID, &post.UserID, &post.Title, &post.Content, &post.Category, &post.AuthorNickname, &post.AuthorName, &post.CreatedAt, &post.CommentCount)
 			if err != nil {
 				continue
 			}
@@ -478,7 +542,18 @@ func postsHandler(w http.ResponseWriter, r *http.Request) {
 			AuthorNickname: user.Nickname,
 			AuthorName:     authorName,
 			CreatedAt:      time.Now(),
+			CommentCount:   0,
 		}
+
+		// Broadcast new post to all connected clients
+		wsMessage := Message{
+			Type: "new_post",
+			Data: post,
+		}
+		msgBytes, _ := json.Marshal(wsMessage)
+		hub.broadcast <- msgBytes
+
+		log.Printf("Post created by %s: %s", user.Nickname, req.Title)
 
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(post)
@@ -495,7 +570,7 @@ func postDetailHandler(w http.ResponseWriter, r *http.Request) {
 
 	if strings.Contains(postID, "/comments") {
 		postID = strings.Replace(postID, "/comments", "", 1)
-		
+
 		rows, err := db.Query("SELECT id, post_id, user_id, content, author_nickname, author_name, created_at FROM comments WHERE post_id = ? ORDER BY created_at ASC", postID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -519,9 +594,9 @@ func postDetailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var post Post
-	err := db.QueryRow("SELECT id, user_id, title, content, category, author_nickname, author_name, created_at FROM posts WHERE id = ?", postID).
-		Scan(&post.ID, &post.UserID, &post.Title, &post.Content, &post.Category, &post.AuthorNickname, &post.AuthorName, &post.CreatedAt)
-	
+	err := db.QueryRow("SELECT p.id, p.user_id, p.title, p.content, p.category, p.author_nickname, p.author_name, p.created_at, (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count FROM posts p WHERE p.id = ?", postID).
+		Scan(&post.ID, &post.UserID, &post.Title, &post.Content, &post.Category, &post.AuthorNickname, &post.AuthorName, &post.CreatedAt, &post.CommentCount)
+
 	if err != nil {
 		http.Error(w, "Post not found", http.StatusNotFound)
 		return
@@ -577,6 +652,16 @@ func commentsHandler(w http.ResponseWriter, r *http.Request) {
 		AuthorName:     authorName,
 		CreatedAt:      time.Now(),
 	}
+
+	// Broadcast new comment to all connected clients
+	wsMessage := Message{
+		Type: "new_comment",
+		Data: comment,
+	}
+	msgBytes, _ := json.Marshal(wsMessage)
+	hub.broadcast <- msgBytes
+
+	log.Printf("Comment added by %s to post %s", user.Nickname, req.PostID)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(comment)
@@ -640,7 +725,7 @@ func chatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userID := strings.TrimPrefix(r.URL.Path, "/api/chat/")
-	
+
 	page := 1
 	if p := r.URL.Query().Get("page"); p != "" {
 		page, _ = strconv.Atoi(p)
@@ -649,7 +734,7 @@ func chatHandler(w http.ResponseWriter, r *http.Request) {
 	if page < 1 {
 		page = 1
 	}
-	
+
 	limit := 10
 	if l := r.URL.Query().Get("limit"); l != "" {
 		limit, _ = strconv.Atoi(l)
@@ -754,7 +839,13 @@ func sendMessageHandler(w http.ResponseWriter, r *http.Request) {
 	wsMessage := Message{
 		Type: "new_message",
 		Data: map[string]interface{}{
-			"message": message,
+			"message": map[string]interface{}{
+				"id":           message.ID,
+				"from_user_id": message.FromUser,
+				"to_user_id":   message.ToUser,
+				"content":      message.Content,
+				"timestamp":    message.Timestamp.Format(time.RFC3339),
+			},
 			"from_user": map[string]string{
 				"id":         currentUser.ID,
 				"nickname":   currentUser.Nickname,
@@ -766,15 +857,18 @@ func sendMessageHandler(w http.ResponseWriter, r *http.Request) {
 
 	msgBytes, _ := json.Marshal(wsMessage)
 	for client := range hub.clients {
-		if client.userID == req.ToUserID {
+		if client.userID == req.ToUserID || client.userID == currentUser.ID {
 			select {
 			case client.send <- msgBytes:
+				log.Printf("Message sent to %s via WebSocket", client.userID)
 			default:
 				close(client.send)
 				delete(hub.clients, client)
 			}
 		}
 	}
+
+	log.Printf("Message sent from %s to %s: %s", currentUser.Nickname, req.ToUserID, req.Content)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(message)
@@ -857,18 +951,18 @@ func adminUsersHandler(w http.ResponseWriter, r *http.Request) {
 		db.QueryRow("SELECT COUNT(*) FROM messages WHERE from_user_id = ?", u.ID).Scan(&messagesCount)
 
 		users = append(users, map[string]interface{}{
-			"id":            u.ID,
-			"nickname":      u.Nickname,
-			"email":         u.Email,
-			"first_name":    u.FirstName,
-			"last_name":     u.LastName,
-			"age":           u.Age,
-			"gender":        u.Gender,
-			"is_admin":      u.IsAdmin,
-			"created_at":    u.CreatedAt,
-			"posts_count":   postsCount,
+			"id":             u.ID,
+			"nickname":       u.Nickname,
+			"email":          u.Email,
+			"first_name":     u.FirstName,
+			"last_name":      u.LastName,
+			"age":            u.Age,
+			"gender":         u.Gender,
+			"is_admin":       u.IsAdmin,
+			"created_at":     u.CreatedAt,
+			"posts_count":    postsCount,
 			"comments_count": commentsCount,
-			"messages_sent": messagesCount,
+			"messages_sent":  messagesCount,
 		})
 	}
 
@@ -936,38 +1030,35 @@ func exportHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func wsHandler(w http.ResponseWriter, r *http.Request) {
-// Allow cross-origin + credentials
-w.Header().Set("Access-Control-Allow-Origin", "*")
-w.Header().Set("Access-Control-Allow-Credentials", "true")
+	enableCORS(w)
 
-
-// Authenticate user
-user, err := getCurrentUser(r)
-if err != nil {
-log.Printf("WebSocket auth failed: %v", err)
-http.Error(w, "Unauthorized", http.StatusUnauthorized)
-return
-}
-
-// Upgrade HTTP request to WebSocket
-log.Printf("WebSocket connection attempt from user: %s", user.Nickname)
-conn, err := upgrader.Upgrade(w, r, nil)
-if err != nil {
-log.Printf("WebSocket upgrade failed: %v", err)
-return
-}
-
-client := &Client{
-hub: hub,
-conn: conn,
-send: make(chan []byte, 256),
-userID: user.ID,
+	user, err := getCurrentUser(r)
+	if err != nil {
+		log.Printf("WebSocket auth failed: %v", err)
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
 	}
 
+	log.Printf("WebSocket connection attempt from user: %s", user.Nickname)
+
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		log.Printf("WebSocket upgrade failed: %v", err)
+		return
+	}
+
+	client := &Client{
+		hub:    hub,
+		conn:   conn,
+		send:   make(chan []byte, 256),
+		userID: user.ID,
+	}
+
+	log.Printf("WebSocket client connected: %s", user.Nickname)
 	client.hub.register <- client
 
-go client.writePump()
-go client.readPump()
+	go client.writePump()
+	go client.readPump()
 }
 
 func (h *Hub) run() {
@@ -975,13 +1066,13 @@ func (h *Hub) run() {
 		select {
 		case client := <-h.register:
 			h.clients[client] = true
-			log.Printf("User %s connected", client.userID)
+			log.Printf("User connected via WebSocket (Total: %d)", len(h.clients))
 
 		case client := <-h.unregister:
 			if _, ok := h.clients[client]; ok {
 				delete(h.clients, client)
 				close(client.send)
-				log.Printf("User %s disconnected", client.userID)
+				log.Printf("User disconnected from WebSocket (Total: %d)", len(h.clients))
 			}
 
 		case message := <-h.broadcast:
@@ -997,116 +1088,74 @@ func (h *Hub) run() {
 	}
 }
 
+const (
+	writeWait      = 10 * time.Second
+	pongWait       = 60 * time.Second
+	pingPeriod     = (pongWait * 9) / 10
+	maxMessageSize = 512
+)
+
 func (c *Client) readPump() {
 	defer func() {
 		c.hub.unregister <- c
 		c.conn.Close()
 	}()
 
+	c.conn.SetReadLimit(maxMessageSize)
+	c.conn.SetReadDeadline(time.Now().Add(pongWait))
+	c.conn.SetPongHandler(func(string) error {
+		c.conn.SetReadDeadline(time.Now().Add(pongWait))
+		return nil
+	})
+
 	for {
 		_, _, err := c.conn.ReadMessage()
 		if err != nil {
+			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
+				log.Printf("WebSocket error: %v", err)
+			}
 			break
 		}
 	}
 }
 
 func (c *Client) writePump() {
-	defer c.conn.Close()
+	ticker := time.NewTicker(pingPeriod)
+	defer func() {
+		ticker.Stop()
+		c.conn.Close()
+	}()
 
 	for {
 		select {
 		case message, ok := <-c.send:
+			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
 				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
 				return
 			}
 
-			c.conn.WriteMessage(websocket.TextMessage, message)
+			w, err := c.conn.NextWriter(websocket.TextMessage)
+			if err != nil {
+				return
+			}
+			w.Write(message)
+
+			n := len(c.send)
+			for i := 0; i < n; i++ {
+				w.Write([]byte{'\n'})
+				w.Write(<-c.send)
+			}
+
+			if err := w.Close(); err != nil {
+				return
+			}
+
+		case <-ticker.C:
+			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return
+			}
 		}
-	}
-}
-
-func adminUserDeleteHandler(w http.ResponseWriter, r *http.Request) {
-	enableCORS(w)
-	if r.Method == "OPTIONS" {
-		return
-	}
-	if r.Method != "DELETE" {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	user, err := getCurrentUser(r)
-	if err != nil || !user.IsAdmin {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	id := strings.TrimPrefix(r.URL.Path, "/api/admin/users/")
-	if id == "" {
-		http.Error(w, "User ID required", http.StatusBadRequest)
-		return
-	}
-
-	// Delete related data first to avoid FK issues
-	_, _ = db.Exec("DELETE FROM messages WHERE from_user_id = ? OR to_user_id = ?", id, id)
-	_, _ = db.Exec("DELETE FROM comments WHERE user_id = ?", id)
-	_, _ = db.Exec("DELETE FROM posts WHERE user_id = ?", id)
-
-	_, err = db.Exec("DELETE FROM users WHERE id = ?", id)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"message": "User deleted"})
-}
-
-func main() {
-	initDB()
-	defer db.Close()
-
-	go hub.run()
-
-	// Static home
-	http.HandleFunc("/", serveHome)
-
-	// Auth
-	http.HandleFunc("/api/auth/register", registerHandler)
-	http.HandleFunc("/api/auth/login", loginHandler)
-	http.HandleFunc("/api/auth/logout", logoutHandler)
-	http.HandleFunc("/api/auth/me", meHandler)
-
-	// Posts and comments
-	http.HandleFunc("/api/posts", postsHandler)
-	http.HandleFunc("/api/posts/", postDetailHandler)
-	http.HandleFunc("/api/comments", commentsHandler)
-
-	// Users
-	http.HandleFunc("/api/users/online", onlineUsersHandler)
-
-	// Chat
-	http.HandleFunc("/api/chat/send", sendMessageHandler)
-	http.HandleFunc("/api/chat/", chatHandler)
-
-	// Admin
-	http.HandleFunc("/api/admin/stats", adminStatsHandler)
-	http.HandleFunc("/api/admin/users", adminUsersHandler)
-	http.HandleFunc("/api/admin/users/", adminUserDeleteHandler)
-	http.HandleFunc("/api/admin/export/", exportHandler)
-
-	// WebSocket
-	http.HandleFunc("/ws", wsHandler)
-
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
-	addr := ":" + port
-	log.Println("Server starting on https://localhost" + addr)
-	if err := http.ListenAndServeTLS(addr, "server.crt", "server.key", nil); err != nil {
-		log.Fatal(err)
 	}
 }
