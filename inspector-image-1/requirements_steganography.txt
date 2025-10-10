@@ -1,0 +1,10 @@
+# Steganography Analysis Tool - Python Dependencies
+
+# Image processing library with EXIF support
+Pillow>=11.0.0
+
+# EXIF data manipulation
+piexif>=1.1.3
+
+# Optional: for advanced steganography
+# stegano>=0.11.2
